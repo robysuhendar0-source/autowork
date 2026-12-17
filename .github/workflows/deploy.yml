@@ -113,9 +113,24 @@ jobs:
 
       - uses: actions/configure-pages@v5
 
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: frontend
 
+      # Kadang GitHub belum mendaftarkan artifact tepat setelah upload,
+      # jadi kalau deploy pertama gagal, tunggu sebentar lalu coba sekali lagi.
+      - id: pages_try
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+
+      - name: Tunggu sebelum mencoba ulang
+        if: steps.pages_try.outcome == 'failure'
+        run: sleep 30
+
+      - id: pages_retry
+        if: steps.pages_try.outcome == 'failure'
+        uses: actions/deploy-pages@v5
+
       - id: pages
-        uses: actions/deploy-pages@v4
+        name: Alamat situs
+        run: echo "page_url=${{ steps.pages_try.outputs.page_url || steps.pages_retry.outputs.page_url }}" >> "$GITHUB_OUTPUT"
