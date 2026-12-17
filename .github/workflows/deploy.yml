@@ -18,6 +18,9 @@ concurrency:
 jobs:
   worker:
     name: Backend (Cloudflare Worker + D1)
+    # Isi variable DEPLOY_WORKER=false di repo yang hanya menyajikan frontend
+    # (memakai Worker yang sudah ada lewat variable API_URL).
+    if: vars.DEPLOY_WORKER != 'false'
     runs-on: ubuntu-latest
     outputs:
       api_url: ${{ steps.deploy.outputs.api_url }}
@@ -97,6 +100,7 @@ jobs:
   pages:
     name: Frontend (GitHub Pages)
     needs: worker
+    if: ${{ !cancelled() && (needs.worker.result == 'success' || needs.worker.result == 'skipped') }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -108,6 +112,7 @@ jobs:
         env:
           API_URL: ${{ vars.API_URL || needs.worker.outputs.api_url }}
         run: |
+          if [ -z "$API_URL" ]; then echo "::error::API_URL kosong. Isi variable API_URL di Settings > Variables."; exit 1; fi
           printf "window.APP_CONFIG = { API_URL: '%s' };\n" "$API_URL" > frontend/config.js
           cat frontend/config.js
 
