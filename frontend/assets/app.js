@@ -9,6 +9,9 @@
   const rp = (n) => 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
   const wibFmt = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
   const fmt = (ts) => (ts ? wibFmt.format(new Date(ts)).replace(/\./g, ':') : '-');
+  const icon = (name) => `<svg class="i"><use href="#i-${name}"/></svg>`;
+  // Titik status stok: hijau aman, kuning tinggal sedikit, merah habis
+  const stockDot = (n) => `<span class="dot${n <= 0 ? ' out' : n < 3 ? ' low' : ''}"></span>`;
 
   // Harga lama dari Google Apps Script, dipakai saat impor riwayat yang paketnya sudah tidak ada.
   const LEGACY_PRICES = {
@@ -95,15 +98,15 @@
       ta.value = text; document.body.appendChild(ta); ta.select();
       document.execCommand('copy'); ta.remove();
     }
-    if (btn) { const t = btn.textContent; btn.textContent = 'Tersalin ✅'; setTimeout(() => (btn.textContent = t), 1500); }
-    else toast('Tersalin ✅');
+    if (btn) { const t = btn.innerHTML; btn.innerHTML = `${icon('check')}Tersalin`; setTimeout(() => (btn.innerHTML = t), 1500); }
+    else toast('Tersalin');
   }
 
   function pager(el, page, limit, total, onPage) {
     const pages = Math.max(1, Math.ceil(total / limit));
     el.innerHTML = total > limit
       ? `<button class="btn sm" ${page <= 1 ? 'disabled' : ''} data-p="${page - 1}">‹</button>
-         <span>Hal ${page} / ${pages} • ${total} data</span>
+         <span>Hal ${page} / ${pages} · ${total} data</span>
          <button class="btn sm" ${page >= pages ? 'disabled' : ''} data-p="${page + 1}">›</button>`
       : (total ? `<span>${total} data</span>` : '');
     $$('[data-p]', el).forEach((b) => (b.onclick = () => onPage(+b.dataset.p)));
@@ -203,7 +206,7 @@
   };
 
   $('#btnChangePass').onclick = () => {
-    const card = openModal(`<h2>🔐 Ganti Password</h2>
+    const card = openModal(`<h2>Ganti password</h2>
       <form id="cpForm">
         <div class="field"><label>Password lama</label><input name="oldPassword" type="password" required autocomplete="current-password"></div>
         <div class="field"><label>Password baru</label><input name="newPassword" type="password" required minlength="4" autocomplete="new-password"></div>
@@ -238,22 +241,22 @@
     renderGenPackages();
     switchTab('home', { load: false }); // data home sudah dimuat lewat bootstrap
     loadHistory(1);
-    if (fresh && data.settings.announcement) showText('📢 Pengumuman', data.settings.announcement, 'Saya Mengerti');
+    if (fresh && data.settings.announcement) showText('Pengumuman', data.settings.announcement, 'Mengerti');
   }
 
   function showText(title, text, okLabel = 'Tutup', copyable = false) {
     const card = openModal(`<h2>${esc(title)}</h2>
       <div class="notice prewrap">${esc(text || 'Belum ada isi.')}</div>
-      <div class="modal-actions">${copyable && text ? '<button class="btn" id="txtCopy">📋 Salin</button>' : ''}<button class="btn primary" data-close>${esc(okLabel)}</button></div>`);
+      <div class="modal-actions">${copyable && text ? `<button class="btn" id="txtCopy">${icon('copy')}Salin</button>` : ''}<button class="btn primary" data-close>${esc(okLabel)}</button></div>`);
     const c = $('#txtCopy', card);
     if (c) c.onclick = () => copy(text, c);
   }
 
-  $('#btnPricelist').onclick = () => showText('📜 Pricelist', state.settings.pricelist, 'Tutup', true);
-  $('#btnAnnouncement').onclick = () => showText('📢 Pengumuman', state.settings.announcement);
+  $('#btnPricelist').onclick = () => showText('Pricelist', state.settings.pricelist, 'Tutup', true);
+  $('#btnAnnouncement').onclick = () => showText('Pengumuman', state.settings.announcement);
   $('#btnResellerNote').onclick = () => {
     const lines = state.packages.map((p) => `${p.name}: ${rp(p.price)}`).join('\n');
-    showText('💰 Harga Modal', `${lines}\n\n${state.settings.reseller_note || ''}`.trim());
+    showText('Harga modal', `${lines}\n\n${state.settings.reseller_note || ''}`.trim());
   };
 
   // ---------- tabs ----------
@@ -287,13 +290,21 @@
     const sel = $('#genPkg');
     const prev = sel.value;
     sel.innerHTML = state.packages.length
-      ? state.packages.map((p) => `<option value="${p.id}" ${p.stock ? '' : 'disabled'}>${esc(p.name)} — ${rp(p.price)} (${p.stock ? `${p.stock} ready${p.stock < 3 ? ' 🔥' : ''}` : 'habis'})</option>`).join('')
+      ? state.packages.map((p) => `<option value="${p.id}" ${p.stock ? '' : 'disabled'}>${esc(p.name)} — ${rp(p.price)} (${p.stock ? `${p.stock} ready` : 'habis'})</option>`).join('')
       : '<option value="">Belum ada paket</option>';
     if (prev && state.packages.some((p) => String(p.id) === prev && p.stock)) sel.value = prev;
     else {
       const first = state.packages.find((p) => p.stock);
       if (first) sel.value = String(first.id);
     }
+    renderGenStock();
+  }
+
+  function renderGenStock() {
+    const p = state.packages.find((x) => String(x.id) === $('#genPkg').value);
+    $('#genStock').innerHTML = p
+      ? `${stockDot(p.stock)}${p.stock ? `${p.stock} akun ready${p.stock < 3 ? ', hampir habis' : ''}` : 'Stok habis'}`
+      : '';
   }
 
   async function refreshHome() {
@@ -312,10 +323,12 @@
     $('#histList').innerHTML = r.items.length
       ? r.items.map((h, i) => {
         const acc = `${h.email}|${h.password}`;
-        return `<div class="item ${page === 1 && i === 0 && !q ? 'hl' : ''}">
-          <div class="row between"><span class="badge">${esc(h.package_name)}</span><span class="tiny dim">${fmt(h.sold_at)}</span></div>
-          <div class="acc">${esc(acc)}</div>
-          <button class="btn sm" data-copy="${esc(acc)}">📋 Salin</button>
+        const latest = page === 1 && i === 0 && !q;
+        return `<div class="item ${latest ? 'hl' : ''}">
+          <span class="pkg">${esc(h.package_name)}</span>
+          <span class="acc">${esc(acc)}</span>
+          <span class="when">${latest ? '<span class="new">Terbaru · </span>' : ''}${fmt(h.sold_at)}</span>
+          <button class="btn sm" data-copy="${esc(acc)}">${icon('copy')}Salin</button>
         </div>`;
       }).join('')
       : '<div class="empty">Belum ada riwayat.</div>';
@@ -323,6 +336,7 @@
     pager($('#histPager'), r.page, r.limit, r.total, loadHistory);
   }
   $('#histSearch').addEventListener('input', debounce(() => loadHistory(1)));
+  $('#genPkg').addEventListener('change', renderGenStock);
 
   $('#genForm').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -335,16 +349,19 @@
       const { sale } = await api('/api/generate', { method: 'POST', body: { packageId, proof } });
       $('#genProof').value = '';
       const acc = `${sale.email}|${sale.password}`;
-      const card = openModal(`<h2 style="text-align:center">✅ Generate Berhasil</h2>
-        <p class="center muted small" style="text-align:center">${esc(sale.package_name)} • ${rp(sale.price)} • ${esc(sale.time)} WIB</p>
-        <div class="result-acc">${esc(sale.email)}<br>${esc(sale.password)}</div>
-        <div class="modal-actions" style="justify-content:center">
-          <button class="btn" id="resCopy2">Salin (2 baris)</button>
-          <button class="btn primary" id="resCopy">📋 Salin email|password</button>
-          <button class="btn" data-close>Tutup</button>
+      const card = openModal(`<h2>Akun siap dikirim</h2>
+        <div class="result-acc">
+          <div class="meta">${esc(sale.package_name)} · ${rp(sale.price)} · ${esc(sale.time)} WIB</div>
+          <div class="line"><span>Email</span><code>${esc(sale.email)}</code></div>
+          <div class="line"><span>Password</span><code>${esc(sale.password)}</code></div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn ghost" data-close>Tutup</button>
+          <button class="btn" id="resCopy2">Salin 2 baris</button>
+          <button class="btn primary" id="resCopy">${icon('copy')}Salin email|password</button>
         </div>`);
-      $('#resCopy', card).onclick = (ev) => copy(acc, ev.target);
-      $('#resCopy2', card).onclick = (ev) => copy(`${sale.email}\n${sale.password}`, ev.target);
+      $('#resCopy', card).onclick = (ev) => copy(acc, ev.currentTarget);
+      $('#resCopy2', card).onclick = (ev) => copy(`${sale.email}\n${sale.password}`, ev.currentTarget);
       refreshHome().catch(() => {});
       loadHistory(1).catch(() => {});
       state.loaded = {};
@@ -365,18 +382,18 @@
     $('#dashStats').innerHTML = [
       ['Omset', rp(s.revenue), range],
       ['Terjual', `${s.sold} akun`, range],
-      ['Admin / Reseller', rp(s.admin_revenue), `Reseller ${rp(s.reseller_revenue)}`],
+      ['Omset admin', rp(s.admin_revenue), `Reseller ${rp(s.reseller_revenue)}`],
       ['Hari ini', `${s.today.sold} akun`, rp(s.today.revenue)],
     ].map(([k, v, sub]) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${esc(sub)}</div></div>`).join('');
 
     const total = pkgs.reduce((a, p) => a + p.stock, 0);
-    $('#dashStock').innerHTML = `<div class="list">${pkgs.map((p) => `
-      <div class="row between small"><span>${p.stock ? '✅' : '❌'} ${esc(p.name)}${p.active ? '' : ' <span class="badge bad">nonaktif</span>'}</span><b>${p.stock}</b></div>`).join('')}
-      <div class="row between small" style="border-top:1px solid var(--line-2);padding-top:8px"><span class="muted">Total stok</span><b>${total}</b></div></div>`;
+    $('#dashStock').innerHTML = `<div class="stock-list">${pkgs.map((p) => `
+      <div class="r"><span class="n">${stockDot(p.stock)}${esc(p.name)}${p.active ? '' : ' <span class="badge">nonaktif</span>'}</span><b>${p.stock}</b></div>`).join('')}
+      <div class="r total"><span>Total stok</span><b>${total}</b></div></div>`;
 
     $('#dashUsers').innerHTML = s.byUser.length
       ? s.byUser.map((u) => `<tr><td><b>${esc(u.user)}</b> ${u.role === 'admin' ? '<span class="badge admin">admin</span>' : ''}</td>
-          <td>${u.sold}</td><td>${rp(u.revenue)}</td><td class="nowrap dim">${fmt(u.last_sale)}</td>
+          <td class="right">${u.sold}</td><td class="right">${rp(u.revenue)}</td><td class="nowrap dim">${fmt(u.last_sale)}</td>
           <td class="right"><button class="btn sm" data-user="${esc(u.user)}">Detail</button></td></tr>`).join('')
       : '<tr><td colspan="5" class="empty">Belum ada penjualan.</td></tr>';
     $$('[data-user]', $('#dashUsers')).forEach((b) => (b.onclick = () => userDetail(b.dataset.user)));
@@ -385,11 +402,15 @@
       if (chart) chart.destroy();
       chart = new Chart($('#dashChart'), {
         type: 'bar',
-        data: { labels: s.byPackage.map((p) => p.package_name), datasets: [{ data: s.byPackage.map((p) => p.sold), backgroundColor: '#38bdf8', borderRadius: 6 }] },
+        // Paket terlaris memakai aksen, sisanya netral
+        data: { labels: s.byPackage.map((p) => p.package_name), datasets: [{ data: s.byPackage.map((p) => p.sold), backgroundColor: s.byPackage.map((p) => (p.sold === Math.max(...s.byPackage.map((x) => x.sold)) ? '#f2b544' : '#3a3a3e')), hoverBackgroundColor: s.byPackage.map((p) => (p.sold === Math.max(...s.byPackage.map((x) => x.sold)) ? '#f6c15e' : '#4a4a4f')), borderRadius: 4, maxBarThickness: 56 }] },
         options: {
           maintainAspectRatio: false,
-          plugins: { legend: { display: false } },
-          scales: { x: { ticks: { color: '#94a3b8' }, grid: { display: false } }, y: { beginAtZero: true, ticks: { color: '#94a3b8', precision: 0 }, grid: { color: 'rgba(255,255,255,.05)' } } },
+          plugins: { legend: { display: false }, tooltip: { backgroundColor: '#232325', borderColor: 'rgba(237,237,237,.14)', borderWidth: 1, titleColor: '#ededed', bodyColor: '#a1a1a6', padding: 8, cornerRadius: 6, displayColors: false, titleFont: { family: 'Geist', weight: 500 }, bodyFont: { family: 'Geist Mono' } } },
+          scales: {
+            x: { ticks: { color: '#85858b', font: { family: 'Geist', size: 12 } }, grid: { display: false }, border: { color: 'rgba(237,237,237,.14)' } },
+            y: { beginAtZero: true, ticks: { color: '#85858b', precision: 0, font: { family: 'Geist Mono', size: 11 } }, grid: { color: 'rgba(237,237,237,.06)' }, border: { display: false } },
+          },
         },
       });
     }
@@ -403,8 +424,8 @@
     const r = await api(`/api/admin/sales?user=${encodeURIComponent(username)}&from=${from}&to=${to}&limit=500`);
     const byPkg = {};
     r.items.forEach((x) => { byPkg[x.package_name] = (byPkg[x.package_name] || 0) + 1; });
-    openModal(`<h2>👤 ${esc(username)}</h2>
-      <div class="grid cols-2"><div class="stat"><div class="k">Terjual</div><div class="v">${r.total}</div></div><div class="stat"><div class="k">Omset</div><div class="v">${rp(r.revenue)}</div></div></div>
+    openModal(`<h2>${esc(username)}</h2>
+      <div class="stat-split" style="margin-top:0;padding-top:0;border-top:0"><div class="stat"><div class="k">Terjual</div><div class="v">${r.total}</div></div><div class="stat"><div class="k">Omset</div><div class="v">${rp(r.revenue)}</div></div></div>
       <div class="row small" style="margin:12px 0">${Object.entries(byPkg).map(([k, v]) => `<span class="badge">${esc(k)}: ${v}</span>`).join(' ')}</div>
       <div class="table-wrap" style="max-height:340px"><table><thead><tr><th>Waktu</th><th>Paket</th><th>Akun</th><th class="right">Harga</th></tr></thead><tbody>
       ${r.items.map((x) => `<tr><td class="nowrap">${fmt(x.sold_at)}</td><td>${esc(x.package_name)}</td><td class="mono tiny">${esc(x.email)}</td><td class="right">${rp(x.price)}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">Kosong</td></tr>'}
@@ -481,7 +502,7 @@
   }
 
   function editStock(a) {
-    const card = openModal(`<h2>✏️ Edit Akun Stok</h2>
+    const card = openModal(`<h2>Edit akun stok</h2>
       <form id="esForm">
         <div class="field"><label>Paket</label><select name="package_id">${pkgOptions(state.adminPackages)}</select></div>
         <div class="field"><label>Email</label><input name="email" value="${esc(a.email)}" required></div>
@@ -542,7 +563,7 @@
   async function loadSales(page = 1) {
     salesPage = page;
     const r = await api(`/api/admin/sales?${salesQuery()}&page=${page}&limit=50`);
-    $('#salesSummary').innerHTML = `<span><b>${r.total}</b> transaksi</span><span>•</span><span>Omset <b>${rp(r.revenue)}</b></span>`;
+    $('#salesSummary').innerHTML = `<span><b>${r.total}</b> transaksi</span><span>Omset <b>${rp(r.revenue)}</b></span>`;
     $('#salesBody').innerHTML = r.items.length
       ? r.items.map((x) => `<tr>
           <td class="nowrap">${fmt(x.sold_at)}</td>
@@ -552,7 +573,7 @@
           <td class="right nowrap">${rp(x.price)}</td>
           <td class="right nowrap">
             <button class="btn sm" data-copy="${esc(x.email + '|' + x.password)}">Salin</button>
-            <button class="btn sm" data-restore="${x.id}" title="Batalkan penjualan & kembalikan akun ke stok">↩︎ Stok</button>
+            <button class="btn sm" data-restore="${x.id}" title="Batalkan penjualan & kembalikan akun ke stok">${icon('undo')}Stok</button>
             <button class="btn sm danger" data-del="${x.id}">Hapus</button>
           </td></tr>`).join('')
       : '<tr><td colspan="7" class="empty">Tidak ada transaksi.</td></tr>';
@@ -596,10 +617,10 @@
         <td><b>${esc(u.username)}</b>${self ? ' <span class="tiny dim">(kamu)</span>' : ''}</td>
         <td><span class="badge ${u.role === 'admin' ? 'admin' : ''}">${u.role === 'admin' ? 'Admin' : 'Reseller'}</span></td>
         <td><span class="badge ${u.active ? 'ok' : 'bad'}">${u.active ? 'Aktif' : 'Diblokir'}</span></td>
-        <td>${u.sold}</td><td>${rp(u.revenue)}</td>
+        <td class="right">${u.sold}</td><td class="right">${rp(u.revenue)}</td>
         <td class="right nowrap">
-          <button class="btn sm" data-act="pass" data-id="${u.id}">Reset Password</button>
-          ${self ? '' : `<button class="btn sm" data-act="role" data-id="${u.id}" data-v="${u.role === 'admin' ? 'user' : 'admin'}">${u.role === 'admin' ? 'Jadikan Reseller' : 'Jadikan Admin'}</button>
+          <button class="btn sm" data-act="pass" data-id="${u.id}">Reset password</button>
+          ${self ? '' : `<button class="btn sm" data-act="role" data-id="${u.id}" data-v="${u.role === 'admin' ? 'user' : 'admin'}">${u.role === 'admin' ? 'Jadikan reseller' : 'Jadikan admin'}</button>
           <button class="btn sm" data-act="active" data-id="${u.id}" data-v="${u.active ? 0 : 1}">${u.active ? 'Blokir' : 'Aktifkan'}</button>
           <button class="btn sm danger" data-act="del" data-id="${u.id}" data-name="${esc(u.username)}">Hapus</button>`}
         </td></tr>`;
@@ -610,7 +631,7 @@
   async function userAction(b) {
     const { act, id, v, name } = b.dataset;
     if (act === 'pass') {
-      const card = openModal(`<h2>🔐 Reset Password</h2><form id="rpForm">
+      const card = openModal(`<h2>Reset password</h2><form id="rpForm">
         <div class="field"><label>Password baru</label><input name="password" required minlength="4"></div>
         <p class="tiny dim">User akan otomatis logout dari semua perangkat.</p>
         <div class="modal-actions"><button type="button" class="btn" data-close>Batal</button><button class="btn primary">Simpan</button></div></form>`);
@@ -649,9 +670,9 @@
         <td><input name="name" value="${esc(p.name)}" style="min-width:150px;padding:6px 8px"></td>
         <td><input type="number" min="0" name="price" value="${p.price}" style="width:120px;padding:6px 8px"></td>
         <td><input type="number" min="0" name="price_admin" value="${p.price_admin ?? ''}" placeholder="${p.price * 2} (2x)" style="width:130px;padding:6px 8px"></td>
-        <td>${p.stock}</td>
+        <td><span class="stock-cell">${stockDot(p.stock)}${p.stock}</span></td>
         <td><input type="checkbox" name="active" ${p.active ? 'checked' : ''}></td>
-        <td class="right nowrap"><button class="btn sm primary" data-save>Simpan</button><button class="btn sm danger" data-del>Hapus</button></td>
+        <td class="right nowrap"><button class="btn sm" data-save>Simpan</button><button class="btn sm danger" data-del>Hapus</button></td>
       </tr>`).join('') || '<tr><td colspan="7" class="empty">Belum ada paket.</td></tr>';
     $$('#pkgBody tr[data-id]').forEach((tr) => {
       const id = tr.dataset.id;
@@ -688,7 +709,7 @@
     $('#monthlyBody').innerHTML = rows.length
       ? rows.map((m) => `<tr>
           <td><b>${esc(m.label)}</b>${m.source === 'rekap' ? ' <span class="tiny dim">(rekap lama)</span>' : ''}</td>
-          <td>${m.count}</td><td class="right">${rp(m.admin_total)}</td><td class="right">${rp(m.reseller_total)}</td>
+          <td class="right">${m.count}</td><td class="right">${rp(m.admin_total)}</td><td class="right">${rp(m.reseller_total)}</td>
           <td class="right"><b>${rp(m.total)}</b></td>
           <td class="tiny dim">${m.reported_at ? 'Terkirim ' + fmt(m.reported_at) : '-'}</td>
           <td class="right">${m.source === 'live' ? `<button class="btn sm" data-send="${m.period}">Kirim ke Telegram</button>` : ''}</td>
@@ -719,10 +740,10 @@
     const el = $('#tgStatus');
     try {
       const t = await api('/api/admin/telegram');
-      const hook = t.webhook?.url ? `✅ terpasang${t.webhook.last_error_message ? ` • error terakhir: ${esc(t.webhook.last_error_message)}` : ''}` : '❌ belum dipasang';
+      const hook = t.webhook?.url ? `<span class="badge ok">terpasang</span>${t.webhook.last_error_message ? ` · error terakhir: ${esc(t.webhook.last_error_message)}` : ''}` : '<span class="badge bad">belum dipasang</span>';
       el.innerHTML = `Bot admin: <b>${t.adminBot ? '@' + esc(t.adminBot) : '— (TG_ADMIN_BOT_TOKEN kosong)'}</b><br>
         Bot notifikasi: <b>${t.notifBot ? '@' + esc(t.notifBot) : '—'}</b><br>
-        ID admin terdaftar: <b>${t.adminIds}</b> • Chat notifikasi: <b>${t.notifChat ? 'ada' : 'belum'}</b><br>
+        ID admin terdaftar: <b>${t.adminIds}</b> · Chat notifikasi: <b>${t.notifChat ? 'ada' : 'belum'}</b><br>
         Webhook: ${hook}`;
     } catch (e) {
       el.textContent = e.message;
@@ -805,7 +826,7 @@
         skipped += r.skipped;
         log.textContent = `Proses ${Math.min(i + 400, rows.length)}/${rows.length} • masuk ${imported} • dilewati ${skipped}`;
       }
-      log.textContent += '\nSelesai ✅';
+      log.textContent += '\nSelesai';
       toast(`Impor selesai: ${imported} masuk, ${skipped} dilewati`);
       e.target.elements.file.value = '';
       state.adminPackages = [];
